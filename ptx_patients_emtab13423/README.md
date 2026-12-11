@@ -122,6 +122,11 @@ All parameters (paths, primers, truncation, prevalence, cutoffs, permutations, s
 FASTQ files, primer-trimmed and filtered reads, taxonomy checkpoints (`work/`) and SILVA are stored under `$DATA`
 (see `config.yaml`).
 
+The two ArrayExpress files in `data/` (the sample sheet `E-MTAB-13423.sdrf.txt` and the authors' genus table
+`genus.txt`) were downloaded once by hand from the study's BioStudies FTP folder
+(`ftp://ftp.ebi.ac.uk/biostudies/fire/E-MTAB-/423/E-MTAB-13423/Files/`) and are versioned; the pipeline reads
+them from `data/` and does not download them again.
+
 ## Running
 
 Requirements: Linux (x86-64), Conda and Snakemake ≥ 9. Exact versions are in `envs/*.linux-64.pin.txt`
