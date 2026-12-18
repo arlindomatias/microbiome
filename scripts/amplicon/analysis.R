@@ -672,4 +672,4 @@ save_table(best_match, "authors_label_check")
 
 # ---------------------------------------------------------------- run summary and session
 save_table(tibble(key = names(summary_rows), value = unlist(summary_rows)), "run_summary")
-writeLines(capture.output(sessionInfo()), snakemake@output[["session"]])
+writeLines(gsub(path.expand("~"), "~", capture.output(sessionInfo()), fixed = TRUE), snakemake@output[["session"]])
