@@ -13,8 +13,7 @@ abundance and an HTML report.
 ENA FASTQ (PRJEB67467) ──► cutadapt ──► DADA2 ──► SILVA 138.2 + tree ──► phyloseq ──► statistics ──► report
 ```
 
-The companion repositories [bulk-rna-seq](https://github.com/arlindomatias/bulk-rna-seq) and
-[proteomics](https://github.com/arlindomatias/proteomics) follow the same conventions and report layout.
+The companion repository [omics-analyses](https://github.com/arlindomatias/omics-analyses) (transcriptomics and proteomics) follows the same conventions and report layout.
 This repository was split out of [arlindomatias/projects](https://github.com/arlindomatias/projects), with its history.
 
 ## Reports
@@ -45,7 +44,7 @@ Large files (FASTQ, primer-trimmed and filtered reads, SILVA) are never stored i
 
 ```
 scripts/
-├── html_report.py          # HTML report builder (same file as in bulk-rna-seq and proteomics)
+├── html_report.py          # HTML report builder (as in omics-analyses)
 └── amplicon/               # 16S amplicon projects
     ├── trim_primers.sh     # cutadapt, both mate orientations
     ├── quality_profiles.R, filter_trim.R, dada2_denoise.R, assign_taxonomy.R, build_phyloseq.R
