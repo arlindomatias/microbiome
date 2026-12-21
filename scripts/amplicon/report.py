@@ -39,12 +39,12 @@ def names(items):
 
 # How the two-group tests and models treat paired comparisons, for the text.
 if PAIRED and UNPAIRED:
-    WILCOXON_TEXT = (f"the rank-sum test for {names(UNPAIRED)}, and the signed-rank test, paired by {SUBJECT}, "
+    WILCOXON_TEXT = (f"rank-sum test for {names(UNPAIRED)}; signed-rank test, paired by {SUBJECT}, "
                      f"for {names(PAIRED)}")
 elif PAIRED:
-    WILCOXON_TEXT = f"the signed-rank test, paired by {SUBJECT}"
+    WILCOXON_TEXT = f"signed-rank test, paired by {SUBJECT}"
 else:
-    WILCOXON_TEXT = "the rank-sum test; all comparisons are between independent samples"
+    WILCOXON_TEXT = "rank-sum test, because all samples are independent"
 
 
 def read(name):
@@ -93,16 +93,24 @@ r.kpis([
     (f"{robust_genera}", "genera called by both DA methods"),
 ])
 
+# ---------------------------------------------------------------- summary
+r.h2("Summary")
+r.md(f"""
+* **{n_sig_comparisons} of {len(permanova)}** PERMANOVA tests have padj < 0.05.
+* **{robust_genera}** genera are called by both DESeq2 and ANCOM-BC2 at q < {q_cut}.
+* {param("summary_note").strip()}
+""")
+
 # ---------------------------------------------------------------- design
 r.h2("Study design")
 r.md(prm.design)
 r.md(param("groups_text"))
 cmp_lines = "\n".join(
     f"* **{c['name']}**: {GROUP_LABELS[c['groups'][1]]} vs {GROUP_LABELS[c['groups'][0]]}"
-    + (f", paired by {SUBJECT} (grey lines in the plots join the same {SUBJECT})" if c.get("paired") else "")
+    + (f", paired by {SUBJECT}. Grey lines in the plots join the same {SUBJECT}" if c.get("paired") else "")
     + "." for c in cfg["comparisons"])
 r.md(f"""
-Comparisons (fold changes are the second group relative to the first):
+Fold changes are the second group of the comparison name relative to the first.
 
 {cmp_lines}
 """)
@@ -113,7 +121,6 @@ design = (samples.assign(group=pd.Categorical(samples["group"].map(GROUP_LABELS)
           .agg(samples=("sample", "size"), **{f"{SUBJECT}s": (SUBJECT, "nunique")}).reset_index()
           .rename(columns={"seq_run": "sequencing run"}))
 r.table(design, "Samples per group and sequencing run.")
-r.md(param("notes"))
 
 r.h2("Pipeline")
 r.md(prm.pipeline)
@@ -129,13 +136,15 @@ ENA FASTQ ──► cutadapt (both mate orientations) ──► DADA2 filterAndT
 # ---------------------------------------------------------------- input and read processing
 r.h2("Input data")
 r.md(f"""
-The input is {len(samples_all)} paired-end samples from ENA ({len(samples)} analysed). Sample names, groups, {SUBJECT}s and sequencing runs come
-from the ArrayExpress sample sheet (`{cfg["sdrf"]}`); the full sheet is `results/samples.tsv`.
+The input is {len(samples_all)} paired-end samples from ENA. {len(samples)} of them are analysed.
+
+* Names, groups, {SUBJECT}s and sequencing runs come from the ArrayExpress sample sheet, `{cfg["sdrf"]}`.
+* The full sheet is `results/samples.tsv`.
 """)
 if EXCLUDED:
     r.md("\n".join(f"> **{k} is excluded** from the analysis: {v}. It is kept in the read tracking table."
                     for k, v in EXCLUDED.items()))
-r.table(samples_all, "Samples (including excluded ones).", collapsed=True)
+r.table(samples_all, "Samples, including excluded ones.", collapsed=True)
 
 r.h2("Read processing")
 track_all = track
@@ -144,34 +153,42 @@ orient = track["orientation"].value_counts()
 primer_pct = 100 * track["primers_found"] / track["raw"]
 chim_pct = 100 * (1 - track["nonchim"].sum() / track["merged"].sum())
 n_swapped = int(orient.get("swapped", 0))
-orient_text = (f"in {n_swapped} of {len(track)} samples R1 starts with the reverse primer (806R)" if n_swapped
-               else f"R1 starts with the forward primer (338F) in all {len(track)} samples")
+orient_text = (f"R1 starts with the reverse primer, 806R, in {n_swapped} of {len(track)} samples" if n_swapped
+               else f"R1 starts with the forward primer, 338F, in all {len(track)} samples")
 r.md(f"""
-* **Mate orientation:** {orient_text}. `trim_primers.sh` tries both orientations and re-orients the reads, so
-  "fwd" reads always start after 338F. Both primers were found in {primer_pct.min():.1f}–{primer_pct.max():.1f}% of pairs per sample.
+* **Mate orientation:** {orient_text}. `trim_primers.sh` tries both orientations and re-orients the reads.
+  Forward reads therefore always start after 338F.
+* **Primers:** both were found in {primer_pct.min():.1f} to {primer_pct.max():.1f}% of pairs per sample.
 {param("read_notes").strip()}
-* **Chimeras:** {chim_pct:.0f}% of merged reads were removed as chimeras. Between
-  {int(track["nonchim"].min()):,} and {int(track["nonchim"].max()):,} non-chimeric pairs per sample remain
-  ({track["retained_pct"].min():.0f}–{track["retained_pct"].max():.0f}% of the raw pairs).
+* **Chimeras:** {chim_pct:.0f}% of merged reads were removed as chimeras.
+* **Pairs left:** {int(track["nonchim"].min()):,} to {int(track["nonchim"].max()):,} non-chimeric pairs per sample.
+  This is {track["retained_pct"].min():.0f} to {track["retained_pct"].max():.0f}% of the raw pairs.
 """)
 r.figure(f"{P}/read_tracking.png", "Read pairs per sample after each step.", width="85%")
-r.table(track_all, "Read tracking (`results/read_tracking.tsv`).", collapsed=True)
+r.table(track_all, "Read tracking. Source: `results/read_tracking.tsv`.", collapsed=True)
 
 r.h3("Quality profiles and error models")
 r.md(param("error_notes",
            "Aggregate quality profiles of the primer-trimmed reads were used to choose the truncation lengths."))
 r.figure(f"{P}/quality_profiles.png", "Aggregate DADA2 quality profiles of the primer-trimmed reads.", code=None)
-r.figure(f"{P}/error_models.png", "DADA2 error models per sequencing run × orientation batch (points: observed; "
-         "black line: fitted; red line: expected from the nominal quality).", code=None)
+r.figure(f"{P}/error_models.png", "DADA2 error models per sequencing run × orientation batch. Points: observed. "
+         "Black line: fitted. Red line: expected from the nominal quality.", code=None)
 
 r.h3("ASV table and filtering")
 r.md(f"""
-DADA2 produced **{int(summ["asvs_total"]):,} ASVs**. {int(summ["asvs_nonbacterial"]):,} non-bacterial (Archaea or
-unclassified kingdom) and {int(summ["asvs_organelle"]):,} chloroplast/mitochondria ASVs were removed, leaving
-**{int(summ["asvs_kept"]):,}**. {summ["genus_assigned_pct"]}% of the kept ASVs ({summ["genus_assigned_reads_pct"]}%
-of the reads) have a genus assignment. Libraries have {int(summ["reads_min"]):,}–{int(summ["reads_max"]):,} reads
-(median {int(float(summ["reads_median"])):,}); for alpha diversity, Jaccard and unweighted UniFrac they are
-rarefied to **{int(summ["rarefaction_depth"]):,} reads**.
+DADA2 produced **{int(summ["asvs_total"]):,} ASVs**. **{int(summ["asvs_kept"]):,}** remain after filtering.
+
+| ASVs | Count |
+|---|---|
+| Total | {int(summ["asvs_total"]):,} |
+| Removed: Archaea or unclassified kingdom | {int(summ["asvs_nonbacterial"]):,} |
+| Removed: chloroplast or mitochondria | {int(summ["asvs_organelle"]):,} |
+| Kept | {int(summ["asvs_kept"]):,} |
+
+* {summ["genus_assigned_pct"]}% of the kept ASVs have a genus assignment. They hold {summ["genus_assigned_reads_pct"]}% of the reads.
+* Libraries have {int(summ["reads_min"]):,} to {int(summ["reads_max"]):,} reads. The median is {int(float(summ["reads_median"])):,}.
+* Rarefaction depth is **{int(summ["rarefaction_depth"]):,} reads**.
+  It applies to alpha diversity, Jaccard and unweighted UniFrac.
 """)
 r.figure(f"{P}/rarefaction.png", "Rarefaction curves. Dashed line: rarefaction depth.", width="85%")
 
@@ -179,7 +196,7 @@ r.figure(f"{P}/rarefaction.png", "Rarefaction curves. Dashed line: rarefaction d
 r.h2("Taxonomic composition")
 r.h3("Group averages")
 r.figure(f"{P}/composition_group_means.png", "Mean relative abundance per group: phyla and the 8 most abundant "
-         "genera (others pooled as Other).")
+         "genera. The others are pooled as Other.")
 top_phyla = (comp[(comp["rank"] == "Phylum") & ~comp["taxon"].isin(["Other", "Unassigned"])]
              .pivot(index="taxon", columns="group", values="mean_abundance")
              .rename(columns=GROUP_LABELS).mul(100))
@@ -192,22 +209,22 @@ r.figure(f"{P}/composition_per_sample.png", "Relative abundance per sample.")
 
 r.h3("Main phyla and the Bacillota/Bacteroidota ratio")
 r.md(f"""
-Each panel shows one phylum (or the log2 Bacillota/Bacteroidota ratio). Brackets show BH-adjusted Wilcoxon
-p-values: {WILCOXON_TEXT}.
+Each panel shows one phylum or the log2 Bacillota/Bacteroidota ratio.
+Brackets show BH-adjusted Wilcoxon p-values. Test: {WILCOXON_TEXT}.
 """)
-r.figure(f"{P}/phyla_boxplots.png", "Main phyla (relative abundance, %) and the log2 Bacillota/Bacteroidota ratio.")
+r.figure(f"{P}/phyla_boxplots.png", "Main phyla, in % relative abundance, and the log2 Bacillota/Bacteroidota ratio.")
 r.table(phylum_tests.pivot(index="variable", columns="comparison", values="p_adj")[COMPARISONS].reset_index(),
-        "BH-adjusted Wilcoxon p-values (`results/phylum_tests.tsv`).")
+        "BH-adjusted Wilcoxon p-values. Source: `results/phylum_tests.tsv`.")
 
 # ---------------------------------------------------------------- alpha
 r.h2("Alpha diversity")
 r.md(f"""
-Samples are rarefied to {int(summ["rarefaction_depth"]):,} reads. Brackets show BH-adjusted Wilcoxon p-values
-({WILCOXON_TEXT}).
+Samples are rarefied to {int(summ["rarefaction_depth"]):,} reads. Brackets show BH-adjusted Wilcoxon p-values.
+Test: {WILCOXON_TEXT}.
 """)
 r.figure(f"{P}/alpha_diversity.png", "Observed ASVs, Chao1, Shannon and inverse Simpson indices.")
 r.table(alpha_tests.pivot(index="index", columns="comparison", values="p_adj")[COMPARISONS].reset_index(),
-        "BH-adjusted Wilcoxon p-values (`results/alpha_diversity_tests.tsv`).")
+        "BH-adjusted Wilcoxon p-values. Source: `results/alpha_diversity_tests.tsv`.")
 
 # ---------------------------------------------------------------- beta
 r.h2("Beta diversity")
@@ -219,32 +236,34 @@ Four distances:
 * **Unweighted UniFrac**: rarefied.
 * **Weighted UniFrac**: relative abundances.
 
-PERMANOVA (`adonis2`, {cfg["permutations"]:,} permutations) is run for each comparison separately.{
-f" Permutations for {names(PAIRED)} are restricted within {SUBJECT}s." if PAIRED else ""} `betadisper` tests
-whether groups differ in spread.
+PERMANOVA runs for each comparison separately, with `adonis2` and {cfg["permutations"]:,} permutations.{
+f" Permutations for {names(PAIRED)} are restricted within {SUBJECT}s." if PAIRED else ""}
+`betadisper` tests whether groups differ in spread.
 """)
 r.h3("Ordination (PCoA)")
 r.md(f"""
-Each point is a sample.{f" Grey segments join samples of the same {SUBJECT}." if PAIRED else ""} Large outlined
-points are group centroids, and dashed ellipses are 68% normal-theory regions.
+Each point is a sample.{f" Grey segments join samples of the same {SUBJECT}." if PAIRED else ""} 
+Large outlined points are group centroids. Dashed ellipses are 68% normal-theory regions.
 """)
 r.figure(f"{P}/pcoa.png", "PCoA for each distance, with PERMANOVA R² and BH-adjusted p-values.")
 
 r.h3("Effect size across distances")
 r.md("""
-PERMANOVA R² is the fraction of between-sample variation explained by the grouping. Asterisks mark comparisons
-where `betadisper` finds unequal spread (p < 0.05). In those cases part of the effect may reflect dispersion rather
-than a shift in location.
+PERMANOVA R² is the fraction of between-sample variation explained by the grouping.
+Asterisks mark comparisons with unequal spread, `betadisper` p < 0.05.
+There, part of the effect may reflect dispersion rather than a shift in location.
 """)
 r.figure(f"{P}/permanova_r2.png", "PERMANOVA R² and BH-adjusted p-values.", width="85%")
-r.table(permanova, f"PERMANOVA and betadisper (`results/permanova.tsv`; `p_adj`: BH over all {len(permanova)} "
-        "tests).")
+r.table(permanova, f"PERMANOVA and betadisper. `p_adj` is BH over all {len(permanova)} tests. "
+        "Source: `results/permanova.tsv`.")
 
 r.h3("Distance from the control community")
 d2c_mean = d2c.groupby("group")["bray_curtis_to_controls"].mean().rename(index=GROUP_LABELS)
 r.md(f"""
-For every sample, this is the mean Bray-Curtis dissimilarity to the {n_ctrl} {ref_label} samples (excluding itself).
-Values near 1 mean almost nothing is shared. Group means: {"; ".join(f"{g} {v:.2f}" for g, v in d2c_mean.items())}.
+Group means: {"; ".join(f"{g} {v:.2f}" for g, v in d2c_mean.items())}.
+
+Each value is the mean Bray-Curtis dissimilarity to the {n_ctrl} {ref_label} samples.
+A sample is never compared with itself. Values near 1 mean almost nothing is shared.
 """)
 r.figure(f"{P}/distance_to_control.png", f"Mean Bray-Curtis dissimilarity to the {ref_label} samples.",
          width="60%")
@@ -257,17 +276,16 @@ def model_text(unpaired, paired):
 
 
 
-r.h2("Differential abundance (genus level)")
+r.h2("Differential abundance at genus level")
 r.md(f"""
-ASVs are agglomerated to genus. Unassigned genera are labelled "&lt;lowest assigned rank&gt; (unclassified)". Each
-comparison is fitted on its own subset, keeping genera present in at least {cfg["min_prevalence"]:.0%} of that
-subset. Two methods are used:
+Genera with BH `q < {q_cut}` in **both** methods are treated as robust.
+Positive log2FC means higher in the second group of the comparison name.
 
-* **DESeq2** (negative binomial, `poscounts`): {model_text("~ group", f"~ {SUBJECT} + group")}.
-* **ANCOM-BC2** (bias-corrected log-linear model): {model_text("group", f"{SUBJECT} + group")}.
+* **DESeq2**, negative binomial with `poscounts`: {model_text("~ group", f"~ {SUBJECT} + group")}.
+* **ANCOM-BC2**, bias-corrected log-linear model: {model_text("group", f"{SUBJECT} + group")}.
 
-Genera with BH `q < {q_cut}` in **both** methods are treated as robust. Positive log2FC = higher in the second
-group of the comparison.
+ASVs are agglomerated to genus. Unassigned genera are labelled "&lt;lowest assigned rank&gt; (unclassified)".
+Each comparison is fitted on its own subset. Genera must be present in at least {cfg["min_prevalence"]:.0%} of it.
 """)
 if isinstance(summ.get("ancombc2_failed"), str) and summ["ancombc2_failed"]:
     r.md(f"> ANCOM-BC2 failed for: {summ['ancombc2_failed']}. Those comparisons use DESeq2 only.")
@@ -275,40 +293,40 @@ counts = (da.groupby(["comparison", "called_by"]).size().unstack(fill_value=0)
           .reindex(index=COMPARISONS, columns=["both", "DESeq2 only", "ANCOM-BC2 only", "not significant"],
                    fill_value=0).reset_index())
 counts.insert(1, "genera tested", counts.iloc[:, 1:].sum(axis=1))
-r.table(counts, f"Genera per comparison by the method(s) that call them significant (q < {q_cut}).")
+r.table(counts, f"Genera per comparison, by the methods that call them significant at q < {q_cut}.")
 
 r.h3("Volcano plots")
 r.md("""
-Each point is a genus. The x axis is the DESeq2 fold change and the y axis its p-value. Colour shows which
-method(s) call the genus significant. The six most significant genera called by both methods are labelled in each
-panel.
+Each point is a genus. The x axis is the DESeq2 fold change. The y axis is its p-value.
+Colour shows which methods call the genus significant.
+Labels mark the six most significant genera called by both methods.
 """)
 r.figure(f"{P}/volcano.png", "Volcano plots, one per comparison.")
 
 r.h3("Genera that differ between treatments")
 if robust_genera:
     r.md("""
-These panels show the relative abundance (log scale) of every genus called significant by **both** methods in at
-least one comparison. Brackets give the ANCOM-BC2 q-value for each comparison in which the genus was tested.
+These panels show every genus called by **both** methods in at least one comparison.
+The scale is log relative abundance. Brackets give the ANCOM-BC2 q-value where the genus was tested.
 """)
     r.figure(f"{P}/robust_genera.png", "Genera significant in both DESeq2 and ANCOM-BC2.", optional=True)
     tbl = (both.sort_values(["comparison", "q_ancombc2"])
            [["comparison", "genus", "phylum", "log2FC_deseq2", "q_deseq2", "log2FC_ancombc2", "q_ancombc2",
              "passed_sensitivity"]]
            .assign(passed_sensitivity=lambda d: d["passed_sensitivity"].map({True: "yes", False: "no"})))
-    r.table(tbl, "Genera called by both methods (`results/differential_abundance_genus.tsv` has every genus).")
+    r.table(tbl, "Genera called by both methods. Every genus is in `results/differential_abundance_genus.tsv`.")
 else:
     r.md(f"No genus is called by both methods at `q < {q_cut}`.")
 
 r.h3("Fold changes of significant genera")
-r.figure(f"{P}/da_fold_changes.png", "log2 fold change of every genus significant in at least one method "
-         "(ANCOM-BC2 when available, else DESeq2).", optional=True)
+r.figure(f"{P}/da_fold_changes.png", "log2 fold change of every genus significant in at least one method. "
+         "Values are from ANCOM-BC2 when available, else from DESeq2.", optional=True)
 
 r.h3("Heatmap of the most abundant genera")
 r.md("""
-The 30 most abundant genera, each row scaled across samples (z-score of log10 relative abundance). Blue marks
-below-average abundance for that genus and red above-average. Rows are clustered, and the bar on the left gives
-the phylum.
+Rows are the 30 most abundant genera. Values are z-scores of log10 relative abundance across samples.
+Blue is below the average of that genus. Red is above it.
+Rows are clustered. The bar on the left gives the phylum.
 """)
 r.figure(f"{P}/heatmap_top_genera.png", "Top 30 genera, z-score of log10 relative abundance.")
 
@@ -316,22 +334,24 @@ r.figure(f"{P}/heatmap_top_genera.png", "Top 30 genera, z-score of log10 relativ
 r.h2("Taxa highlighted by the original study")
 r.md(param("paper_taxa_text"))
 r.md("""
-All SILVA genera whose names contain one of these terms (and that are present in at least 25% of samples) are
-shown, with BH-adjusted Wilcoxon p-values as above.
+The figure shows all SILVA genera whose names contain one of these terms.
+They must be present in at least 25% of samples. P-values are BH-adjusted Wilcoxon, as above.
 """)
-r.figure(f"{P}/paper_taxa.png", "Genera highlighted by the original study (relative abundance, %).")
+r.figure(f"{P}/paper_taxa.png", "Genera highlighted by the original study, in % relative abundance.")
 if len(paper):
     r.table(paper.pivot(index="genus", columns="comparison", values="p_adj")[COMPARISONS].reset_index(),
-            "BH-adjusted Wilcoxon p-values (`results/paper_taxa_tests.tsv`).")
+            "BH-adjusted Wilcoxon p-values. Source: `results/paper_taxa_tests.tsv`.")
 
 # ---------------------------------------------------------------- authors' table
 r.h2("Consistency with the authors' processed table")
 r.md(f"""
-The authors' genus table (Greengenes, relative abundance; `{cfg["authors_genus_table"]}`) is compared with
-this analysis for genera with the same name in both taxonomies. Unclassified groups and bracketed Greengenes names
-(e.g. *[Ruminococcus]*, a Lachnospiraceae genus unrelated to SILVA *Ruminococcus*) are excluded, and SILVA suffixes
-are stripped before matching. **{int(float(summ["authors_genera_matched"]))} genera** match, and their mean abundances correlate
-with Spearman rho = **{float(summ["authors_rho_means"]):.2f}**.
+**{int(float(summ["authors_genera_matched"]))} genera** match the authors' table by name.
+Their mean abundances correlate with Spearman rho = **{float(summ["authors_rho_means"]):.2f}**.
+
+* The authors' table is `{cfg["authors_genus_table"]}`. It uses Greengenes and relative abundance.
+* Unclassified groups and bracketed Greengenes names are excluded.
+  *[Ruminococcus]*, for example, is a Lachnospiraceae genus unrelated to SILVA *Ruminococcus*.
+* SILVA suffixes are stripped before matching.
 """)
 r.figure(f"{P}/authors_comparison.png", "Mean relative abundance per genus: authors' table vs this analysis.",
          width="70%")
@@ -346,15 +366,19 @@ per_group = "; ".join(f"{GROUP_LABELS[g]} {int(same[lc['group'] == g].sum())} of
 other_txt = (f" In **{int(other_tp.sum())}** samples the best match is the **same {SUBJECT} under another label**."
              if other_tp.any() else "")
 r.md(f"""
-Each sample here is correlated (Spearman, shared genera) with every sample of the authors' table.
+> **{int(same.sum())} of {len(label_check)} samples** best match the authors' sample with the same label.
+> Per group: {per_group}.{other_txt} {param("label_notes").strip()}
 
-> **{int(same.sum())} of {len(label_check)} samples** best match the authors' sample with the same label
-> ({per_group}).{other_txt} {param("label_notes").strip()}
+Each sample here is correlated with every sample of the authors' table. The test is Spearman on shared genera.
 """)
-r.figure(f"{P}/label_check.png", "Spearman correlation between every sample of this analysis (rows) and of the "
-         "authors' table (columns).")
-r.table(label_check, "Best-matching authors' sample for each sample (`results/authors_label_check.tsv`).",
+r.figure(f"{P}/label_check.png", "Spearman correlation between all pairs of samples. Rows: this analysis. "
+         "Columns: authors' table.")
+r.table(label_check, "Best-matching authors' sample for each sample. Source: `results/authors_label_check.tsv`.",
         collapsed=True)
+
+# ---------------------------------------------------------------- limitations
+r.h2("Limitations")
+r.md(param("notes"))
 
 # ---------------------------------------------------------------- appendix
 r.appendix(
@@ -364,8 +388,8 @@ r.appendix(
         ("results/taxonomy.tsv", "SILVA 138.2 taxonomy and sequence of every ASV"),
         ("results/asv_counts.tsv", "ASV count table with taxonomy"),
         ("data/asvs.fasta, data/asvs.nwk", "ASV sequences and the midpoint-rooted tree"),
-        ("data/ps.rds", "phyloseq object (not versioned, regenerated by `build_phyloseq`)"),
-        ("results/composition_group_means.tsv", "Mean relative abundance per group (phylum, top genera)"),
+        ("data/ps.rds", "phyloseq object, not versioned. `build_phyloseq` regenerates it"),
+        ("results/composition_group_means.tsv", "Mean relative abundance per group, for phyla and top genera"),
         ("results/genus_relative_abundance.tsv", "Relative abundance of every genus per sample"),
         ("results/phylum_tests.tsv, results/alpha_diversity*.tsv", "Phylum and alpha diversity values and tests"),
         ("results/permanova.tsv", "PERMANOVA and betadisper"),
@@ -374,7 +398,7 @@ r.appendix(
         ("results/differential_abundance_genus.tsv", "Both methods merged, with the call per genus"),
         ("results/paper_taxa_tests.tsv", "Tests for the genera highlighted by the original study"),
         ("results/authors_comparison.tsv, results/authors_label_check.tsv", "Comparison with the authors' table"),
-        ("results/run_summary.tsv", "Key numbers of the run (read by this report)"),
+        ("results/run_summary.tsv", "Key numbers of the run, read by this report"),
     ],
     env_files=sorted(inp.envs),
     config_files=list(inp.config),

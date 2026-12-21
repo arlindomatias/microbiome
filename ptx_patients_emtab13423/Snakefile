@@ -343,68 +343,90 @@ rule report:
     params:
         title="Gut microbiota of breast cancer patients with paclitaxel-induced neuropathy",
         subtitle="16S rRNA V3-V4 re-analysis of E-MTAB-13423 (Zhong et al. 2023)",
+        summary_note="""
+Low vs high PIPN is the comparison closest to the question of the paper. Controls differ in more than paclitaxel.
+""",
         design="""
-Feces of 60 breast cancer patients who completed paclitaxel treatment and of 20 healthy controls were sequenced
-(16S rRNA V3-V4) by Zhong et al. (2023), *Blockade of CCR5 suppresses paclitaxel-induced peripheral neuropathic
-pain caused by increased deoxycholic acid*, [*Cell Reports* 42:113386](https://doi.org/10.1016/j.celrep.2023.113386).
-Neuropathy was graded with NCI-CTCAE v4.0 and EORTC QLQ-CIPN20: grade ≥ 2 is **high PIPN**, grade 1 is **low
-PIPN**. Data: ArrayExpress [E-MTAB-13423](https://www.ebi.ac.uk/biostudies/arrayexpress/studies/E-MTAB-13423),
-ENA [ERP152473](https://www.ebi.ac.uk/ena/browser/view/ERP152473). The rat experiment of the same paper is
-re-analysed with the same pipeline in [`ptx_rats_emtab13426`](../../ptx_rats_emtab13426/reports/report.html).
+| Item | Value |
+|---|---|
+| Patients | 60 with breast cancer, after completing paclitaxel |
+| Controls | 20 healthy people |
+| Sample | Feces, 16S rRNA V3-V4 |
+| Neuropathy grading | NCI-CTCAE v4.0 and EORTC QLQ-CIPN20 |
+| **High PIPN** | Grade ≥ 2 |
+| **Low PIPN** | Grade 1 |
 
-The authors deposited only a relative-abundance table of the 20 most abundant genera. This analysis starts from
-the raw reads and produces ASV **counts**, which allow count-based methods (Chao1, DESeq2, ANCOM-BC2,
-rarefaction).
+**Source:** Zhong et al. 2023, *Blockade of CCR5 suppresses paclitaxel-induced peripheral neuropathic
+pain caused by increased deoxycholic acid*, [*Cell Reports* 42:113386](https://doi.org/10.1016/j.celrep.2023.113386).
+
+**Data:** ArrayExpress [E-MTAB-13423](https://www.ebi.ac.uk/biostudies/arrayexpress/studies/E-MTAB-13423)
+and ENA [ERP152473](https://www.ebi.ac.uk/ena/browser/view/ERP152473).
+
+**Related report:** [`ptx_rats_emtab13426`](../../ptx_rats_emtab13426/reports/report.html) covers the rat
+experiment of the same paper. It uses the same pipeline.
+
+The authors deposited only a relative-abundance table of the 20 most abundant genera.
+This analysis starts from the raw reads and produces ASV **counts**.
+Counts allow Chao1, DESeq2, ANCOM-BC2 and rarefaction.
 """,
         groups_text="""
 * **Healthy control**: healthy volunteers, one sample each.
 * **Low PIPN / High PIPN**: breast cancer patients after paclitaxel, one sample each, taken after treatment.
 """,
         notes="""
-> **Read with two caveats.**
->
-> 1. **Patients vs healthy controls is not a paclitaxel effect alone.** The controls do not have cancer and did
->    not receive chemotherapy (breast cancer regimens usually combine paclitaxel with other drugs). Low vs high
->    PIPN, both groups of treated patients, is the comparison closest to the question of the paper.
-> 2. **Cross-sectional design, one sample per person.** There is no sample before treatment, and diet, age,
->    BMI and other drugs are not available in ArrayExpress, so they cannot be adjusted for.
+1. **Patients vs healthy controls is not a paclitaxel effect alone.**
+    * The controls have no cancer and received no chemotherapy.
+    * Breast cancer regimens usually combine paclitaxel with other drugs.
+    * Low vs high PIPN compares two groups of treated patients. It is closest to the question of the paper.
+2. **The design is cross-sectional, with one sample per person.**
+    * There is no sample before treatment.
+    * ArrayExpress has no diet, age, BMI or other drugs. The analysis cannot adjust for them.
 """,
         pipeline="""
-1. **download_fastq / download_silva**: submitted FASTQ from ENA (R1 and R2 are separate ENA runs) and
-   SILVA 138.2 (DADA2 format, Zenodo), md5-checked.
-2. **sample_metadata**: sample sheet (group, patient, ENA runs of R1 and R2) parsed from the ArrayExpress SDRF.
-3. **cutadapt** (`scripts/amplicon/trim_primers.sh`): removes the 338F/806R primers, trying both mate
-   orientations and re-orienting the reads.
+1. **download_fastq / download_silva**: submitted FASTQ from ENA and SILVA 138.2 from Zenodo, md5-checked.
+   R1 and R2 are separate ENA runs. SILVA is in DADA2 format.
+2. **sample_metadata**: reads group, patient and ENA runs from the ArrayExpress SDRF.
+3. **cutadapt**, `scripts/amplicon/trim_primers.sh`: removes the 338F/806R primers.
+   It tries both mate orientations and re-orients the reads.
 4. **quality_profiles / filter_trim**: DADA2 quality profiles, then `filterAndTrim`.
-5. **dada2_denoise**: error models per sequencing run × orientation batch (monotonic loess fit for binned
-   quality scores), sample inference, pair merging, chimera removal.
+5. **dada2_denoise**: error models per sequencing run × orientation batch, then sample inference.
+   It then merges pairs and removes chimeras. A monotonic loess fit handles the binned quality scores.
 6. **assign_taxonomy**: naive Bayesian classifier against SILVA 138.2, then exact-match species.
-7. **align_asvs / build_tree**: MAFFT + FastTree, midpoint-rooted tree for UniFrac.
-8. **build_phyloseq**: phyloseq object (counts, taxonomy, tree, metadata).
-9. **analysis** (`scripts/amplicon/analysis.R`): composition, alpha/beta diversity, PERMANOVA,
-   DESeq2 + ANCOM-BC2, comparison with the authors' table.
-10. **report** (`scripts/amplicon/report.py`): this page.
+7. **align_asvs / build_tree**: MAFFT and FastTree. The tree is midpoint-rooted and used for UniFrac.
+8. **build_phyloseq**: one object with counts, taxonomy, tree and metadata.
+9. **analysis**, `scripts/amplicon/analysis.R`: composition, alpha and beta diversity, PERMANOVA.
+   It also runs DESeq2 and ANCOM-BC2, and compares with the authors' table.
+10. **report**, `scripts/amplicon/report.py`: this page.
 """,
         read_notes="""
-* **Read lengths:** reads are 2×250 bp (R1 cut to 241–244 bp by the provider), ~222/231 bp after primer
-  removal. Truncation is set to 220/229 bp, which leaves ~20 bp of overlap on the ~429 bp amplicon.
+* **Read lengths:** reads are 2×250 bp. The provider cut R1 to 241 to 244 bp.
+* **Truncation:** 220/229 bp. Reads are ~222/231 bp after primer removal.
+  This leaves ~20 bp of overlap on the ~429 bp amplicon.
 """,
         error_notes="""
-Aggregate quality profiles of the primer-trimmed reads were used to choose the truncation lengths. The read
-headers show an Illumina NovaSeq run (ENA lists MiSeq) with **binned quality scores** (Q 2, 11, 25 and 37 only).
-With so few quality values the default loess fit of the DADA2 error model is poorly constrained, so the fitted
-substitution rates were forced to be non-increasing with quality (`error_function: loess_monotonic`). The
-"swapped" batch in the error-model figure holds only the excluded sample L14 (its two files are the same R1
-reads, so almost no pair carries both primers).
+Aggregate quality profiles of the primer-trimmed reads were used to choose the truncation lengths.
+
+* The read headers show an Illumina NovaSeq run. ENA lists MiSeq.
+* **Quality scores are binned.** Only Q 2, 11, 25 and 37 occur.
+* So few values constrain the default loess fit of the DADA2 error model poorly.
+  Substitution rates were therefore forced not to increase with quality.
+  The setting is `error_function: loess_monotonic`.
+* The "swapped" batch in the error-model figure holds only the excluded sample L14.
+  Its two files are the same R1 reads, so almost no pair carries both primers.
 """,
         paper_taxa_text="""
-Zhong et al. (LEfSe on the authors' OTU table) report higher *Clostridium*, *Dorea* and *Ruminococcus* in high
-PIPN, more *Sutterella*, *Dialister* and *Ruminococcus* in low PIPN, and Bifidobacteriaceae in healthy controls.
+Zhong et al. used LEfSe on their own OTU table. They report:
+
+* **High PIPN:** higher *Clostridium*, *Dorea* and *Ruminococcus*.
+* **Low PIPN:** higher *Sutterella*, *Dialister* and *Ruminococcus*.
+* **Healthy controls:** higher Bifidobacteriaceae.
 """,
         label_notes="""
-The authors' table holds only the 20 most abundant genera (18 shared with SILVA), so single-sample profiles
-discriminate poorly between people. The same-label correlation is still high (mean rho 0.79, vs 0.83 for the best
-match), and 57 of 79 samples best match an authors' sample of the same group. There is no sign of swapped labels.
+There is no sign of swapped labels.
+> The authors' table holds only the 20 most abundant genera. 18 are shared with SILVA.
+> Single-sample profiles therefore discriminate poorly between people.
+> The same-label correlation is still high: mean rho 0.79, vs 0.83 for the best match.
+> 57 of 79 samples best match an authors' sample of the same group.
 """,
     log: "logs/report/report.log"
     conda: "envs/report.yaml"

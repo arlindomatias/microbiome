@@ -350,7 +350,7 @@ class Report:
         if envs:
             import pandas as pd
             env_dirs = ", ".join(sorted({f"`{os.path.dirname(os.path.normpath(f)) or '.'}/`" for f in env_files}))
-            self.table(pd.DataFrame(envs), f"Conda environments ({env_dirs}). Snakemake builds one per rule with `--use-conda`.")
+            self.table(pd.DataFrame(envs), f"Conda environments in {env_dirs}. Snakemake builds one per rule with `--use-conda`.")
 
         self.h3("Configuration")
         for f in config_files:
